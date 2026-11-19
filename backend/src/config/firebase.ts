@@ -8,6 +8,8 @@ import * as admin from 'firebase-admin';
 import path from 'path';
 import fs from 'fs';
 
+let firebaseConfigured = false;
+
 /**
  * Initialize Firebase Admin SDK.
  * Reads the service account key from the path specified
@@ -23,10 +25,9 @@ function initializeFirebase(): admin.app.App {
   const storageBucket = process.env.FIREBASE_STORAGE_BUCKET;
 
   if (!serviceAccountPath) {
-    console.warn(
-      '⚠️  FIREBASE_SERVICE_ACCOUNT_PATH not set. Firebase storage will not work.'
+    console.log(
+      'ℹ️  FIREBASE_SERVICE_ACCOUNT_PATH not set. Local file storage will be used for uploads.'
     );
-    // Initialize without credentials for graceful degradation
     return admin.initializeApp({
       storageBucket: storageBucket || undefined,
     });
@@ -36,8 +37,8 @@ function initializeFirebase(): admin.app.App {
   const resolvedPath = path.resolve(serviceAccountPath);
 
   if (!fs.existsSync(resolvedPath)) {
-    console.warn(
-      `⚠️  Firebase service account file not found at: ${resolvedPath}`
+    console.log(
+      `ℹ️  Firebase service account not found (${path.basename(resolvedPath)}). Local file storage will be used for uploads.`
     );
     return admin.initializeApp({
       storageBucket: storageBucket || undefined,
@@ -45,18 +46,31 @@ function initializeFirebase(): admin.app.App {
   }
 
   // Load and parse the service account key
-  const serviceAccount = JSON.parse(
-    fs.readFileSync(resolvedPath, 'utf-8')
-  );
+  try {
+    const serviceAccount = JSON.parse(
+      fs.readFileSync(resolvedPath, 'utf-8')
+    );
 
-  return admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-    storageBucket: storageBucket || undefined,
-  });
+    firebaseConfigured = true;
+    return admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      storageBucket: storageBucket || undefined,
+    });
+  } catch (err: any) {
+    console.warn(`⚠️  Failed to parse Firebase service account: ${err.message}. Using local storage fallback.`);
+    return admin.initializeApp({
+      storageBucket: storageBucket || undefined,
+    });
+  }
 }
 
 // Initialize on import
 const firebaseApp = initializeFirebase();
+
+/**
+ * Check if Firebase credentials are fully configured.
+ */
+export const isFirebaseConfigured = (): boolean => firebaseConfigured;
 
 /**
  * Get the Firebase Storage bucket instance.

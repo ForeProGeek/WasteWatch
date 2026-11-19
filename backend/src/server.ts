@@ -13,26 +13,30 @@ const PORT = parseInt(process.env.PORT || '5000', 10);
 
 async function startServer(): Promise<void> {
   try {
-    // Test database connection with retry
-    let connected = false;
-    for (let attempt = 1; attempt <= 5; attempt++) {
-      try {
-        console.log(`Connecting to database (attempt ${attempt}/5)...`);
-        await prisma.$connect();
-        connected = true;
-        console.log('✅ Connected to PostgreSQL database');
-        break;
-      } catch (err: any) {
-        console.warn(`Database connection attempt ${attempt} failed: ${err.message}`);
-        if (attempt === 5) throw err;
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-    }
-
-    const server = app.listen(PORT, () => {
+    // Start HTTP server immediately so clients can connect without Network Error
+    const server = app.listen(PORT, '0.0.0.0', () => {
       console.log(`🚀 WasteWatch API server is running on http://localhost:${PORT}`);
       console.log(`🩺 Health check available at http://localhost:${PORT}/api/health`);
     });
+
+    // Connect to PostgreSQL database in background with retry
+    (async () => {
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        try {
+          console.log(`Connecting to database (attempt ${attempt}/5)...`);
+          await prisma.$connect();
+          console.log('✅ Connected to PostgreSQL database');
+          break;
+        } catch (err: any) {
+          console.warn(`Database connection attempt ${attempt} failed: ${err.message}`);
+          if (attempt < 5) {
+            await new Promise((r) => setTimeout(r, 3000));
+          } else {
+            console.error('❌ Failed to connect to database after 5 attempts.');
+          }
+        }
+      }
+    })();
 
     // Graceful shutdown handling
     const shutdown = async (signal: string) => {

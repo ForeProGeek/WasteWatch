@@ -4,13 +4,15 @@
 // Cloud Storage and generating public URLs.
 // ============================================
 
-import { getStorageBucket } from '../config/firebase';
+import { getStorageBucket, isFirebaseConfigured } from '../config/firebase';
 import { v4 as uuidv4 } from 'uuid';
 import path from 'path';
+import fs from 'fs';
 import { UploadResult } from '../types';
 
 /**
- * Upload a single file buffer to Firebase Cloud Storage.
+ * Upload a single file buffer to Firebase Cloud Storage,
+ * or fallback to local disk storage if Firebase is not yet configured.
  *
  * @param fileBuffer  - The file data as a Buffer
  * @param originalName - Original filename (for extension extraction)
@@ -24,11 +26,31 @@ export async function uploadToFirebase(
   contentType: string,
   folder: string = 'reports'
 ): Promise<UploadResult> {
-  const bucket = getStorageBucket();
-
-  // Generate a unique filename to prevent collisions
   const extension = path.extname(originalName);
   const uniqueFilename = `${uuidv4()}${extension}`;
+
+  // Fallback to local disk storage if Firebase credentials not provided
+  if (!isFirebaseConfigured()) {
+    const uploadDir = path.join(process.cwd(), 'uploads', folder);
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+    const localFilePath = path.join(uploadDir, uniqueFilename);
+    fs.writeFileSync(localFilePath, fileBuffer);
+
+    const port = process.env.PORT || '5000';
+    const publicUrl = `http://localhost:${port}/uploads/${folder}/${uniqueFilename}`;
+
+    return {
+      url: publicUrl,
+      path: `uploads/${folder}/${uniqueFilename}`,
+      filename: uniqueFilename,
+      contentType,
+      size: fileBuffer.length,
+    };
+  }
+
+  const bucket = getStorageBucket();
   const storagePath = `wastewatch/${folder}/${uniqueFilename}`;
 
   // Create a file reference in the bucket
