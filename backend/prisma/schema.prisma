@@ -1,0 +1,195 @@
+// ============================================
+// WasteWatch - Prisma Database Schema
+// PostgreSQL + PostGIS for spatial queries
+// ============================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+/// User roles within the WasteWatch system
+enum Role {
+  CITIZEN       // Regular user who reports waste
+  COLLECTOR     // Waste collection personnel
+  ADMIN         // System administrator
+}
+
+/// Severity level of a waste report
+enum WasteSeverity {
+  LOW           // Minor litter / small items
+  MEDIUM        // Moderate waste accumulation
+  HIGH          // Large dumping / health hazard
+  CRITICAL      // Toxic / biohazard / immediate danger
+}
+
+/// Type of waste reported
+enum WasteType {
+  HOUSEHOLD     // General domestic waste
+  INDUSTRIAL    // Factory / commercial waste
+  ELECTRONIC    // E-waste: electronics, batteries
+  MEDICAL       // Medical / pharmaceutical waste
+  CONSTRUCTION  // Debris, rubble, building materials
+  ORGANIC       // Food waste, garden waste
+  HAZARDOUS     // Chemicals, toxic substances
+  OTHER         // Unclassified waste
+}
+
+/// Current status of a waste report
+enum ReportStatus {
+  PENDING       // Newly submitted, awaiting review
+  VERIFIED      // Confirmed by admin
+  ASSIGNED      // Assigned to a collector
+  IN_PROGRESS   // Collector en route or working
+  COLLECTED     // Waste has been collected
+  RESOLVED      // Report fully resolved and closed
+  REJECTED      // Report rejected (false report, duplicate, etc.)
+}
+
+/// Status of a collection task
+enum TaskStatus {
+  ASSIGNED      // Task created and assigned
+  ACCEPTED      // Collector accepted the task
+  EN_ROUTE      // Collector heading to location
+  IN_PROGRESS   // Collection underway
+  COMPLETED     // Collection finished
+  CANCELLED     // Task was cancelled
+  FAILED        // Collection attempt failed
+}
+
+/// Type of notification
+enum NotificationType {
+  REPORT_STATUS_UPDATE    // Report status changed
+  TASK_ASSIGNED           // New task assigned to collector
+  TASK_STATUS_UPDATE      // Task status changed
+  REPORT_NEARBY           // New report near user
+  SYSTEM_ANNOUNCEMENT     // System-wide announcement
+}
+
+// ============================================
+// MODELS
+// ============================================
+
+/// Users of the WasteWatch system (citizens, collectors, admins)
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String    @map("password_hash")
+  firstName     String    @map("first_name")
+  lastName      String    @map("last_name")
+  phone         String?
+  role          Role      @default(CITIZEN)
+  avatarUrl     String?   @map("avatar_url")
+  isActive      Boolean   @default(true) @map("is_active")
+  lastLoginAt   DateTime? @map("last_login_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  reports            WasteReport[]     @relation("ReporterReports")
+  assignedTasks      CollectionTask[]  @relation("CollectorTasks")
+  notifications      Notification[]    @relation("UserNotifications")
+
+  @@map("users")
+}
+
+/// A waste report submitted by a citizen
+model WasteReport {
+  id            String          @id @default(uuid())
+  title         String
+  description   String
+  wasteType     WasteType       @map("waste_type")
+  severity      WasteSeverity   @default(MEDIUM)
+  status        ReportStatus    @default(PENDING)
+  imageUrls     String[]        @map("image_urls")
+
+  // Location fields
+  // NOTE: The 'location' geometry column is created via a raw SQL migration
+  // since Prisma doesn't natively support PostGIS geometry types.
+  // We store lat/lng as plain floats for easy access alongside the geometry.
+  latitude      Float
+  longitude     Float
+  address       String?
+  city          String?
+  state         String?
+  country       String?         @default("Nigeria")
+
+  // Metadata
+  reporterNote  String?         @map("reporter_note")
+  adminNote     String?         @map("admin_note")
+  rejectionReason String?       @map("rejection_reason")
+  verifiedAt    DateTime?       @map("verified_at")
+  resolvedAt    DateTime?       @map("resolved_at")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  reporterId    String          @map("reporter_id")
+  reporter      User            @relation("ReporterReports", fields: [reporterId], references: [id], onDelete: Cascade)
+  tasks         CollectionTask[]
+  notifications Notification[]
+
+  @@index([status])
+  @@index([wasteType])
+  @@index([reporterId])
+  @@index([createdAt])
+  @@map("waste_reports")
+}
+
+/// A task assigned to a collector to collect waste from a report
+model CollectionTask {
+  id              String      @id @default(uuid())
+  status          TaskStatus  @default(ASSIGNED)
+  priority        Int         @default(1)       // 1=low, 2=medium, 3=high, 4=urgent
+  notes           String?
+  proofImageUrls  String[]    @map("proof_image_urls")
+
+  // Scheduling
+  scheduledFor    DateTime?   @map("scheduled_for")
+  startedAt       DateTime?   @map("started_at")
+  completedAt     DateTime?   @map("completed_at")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  reportId        String      @map("report_id")
+  report          WasteReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  collectorId     String      @map("collector_id")
+  collector       User        @relation("CollectorTasks", fields: [collectorId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([collectorId])
+  @@index([reportId])
+  @@map("collection_tasks")
+}
+
+/// Notifications sent to users about report/task updates
+model Notification {
+  id          String            @id @default(uuid())
+  type        NotificationType
+  title       String
+  message     String
+  isRead      Boolean           @default(false) @map("is_read")
+  metadata    Json?             // Flexible JSON for extra data (report ID, task ID, etc.)
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  // Relations
+  userId      String            @map("user_id")
+  user        User              @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  reportId    String?           @map("report_id")
+  report      WasteReport?      @relation(fields: [reportId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}

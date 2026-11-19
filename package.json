@@ -1,0 +1,24 @@
+{
+  "name": "wastewatch-monorepo",
+  "version": "1.0.0",
+  "description": "WasteWatch - Mobile-Based Waste Reporting and Collection Management System",
+  "private": true,
+  "scripts": {
+    "start:backend": "cd backend && npm run dev",
+    "build:backend": "cd backend && npm run build",
+    "start:admin": "cd admin-dashboard && npm run dev",
+    "build:admin": "cd admin-dashboard && npm run build",
+    "start:mobile": "cd mobile && npx expo start",
+    "check:all": "npm run build:backend && npm run build:admin && cd mobile && npx tsc --noEmit"
+  },
+  "keywords": [
+    "waste-management",
+    "geolocation",
+    "postgis",
+    "react-native",
+    "react",
+    "express"
+  ],
+  "author": "Joshua",
+  "license": "MIT"
+}
