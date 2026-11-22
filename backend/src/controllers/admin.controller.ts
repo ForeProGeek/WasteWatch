@@ -172,25 +172,37 @@ export async function getAnalytics(
   req: AuthenticatedRequest,
   res: Response
 ): Promise<void> {
-  const [
-    totalReports,
-    pendingReports,
-    assignedReports,
-    inProgressReports,
-    resolvedReports,
-    rejectedReports,
-    totalUsers,
-    totalCollectors,
-  ] = await Promise.all([
-    prisma.wasteReport.count(),
-    prisma.wasteReport.count({ where: { status: 'PENDING' } }),
-    prisma.wasteReport.count({ where: { status: 'ASSIGNED' } }),
-    prisma.wasteReport.count({ where: { status: 'IN_PROGRESS' } }),
-    prisma.wasteReport.count({ where: { status: 'RESOLVED' } }),
-    prisma.wasteReport.count({ where: { status: 'REJECTED' } }),
-    prisma.user.count({ where: { role: 'CITIZEN' } }),
-    prisma.user.count({ where: { role: 'COLLECTOR' } }),
-  ]);
+  // Aggregate report counts by status in a single query
+  const statusCountsRaw = await prisma.wasteReport.groupBy({
+    by: ['status'],
+    _count: { id: true },
+  });
+
+  const statusMap = statusCountsRaw.reduce((acc, curr) => {
+    acc[curr.status] = curr._count.id;
+    return acc;
+  }, {} as Record<string, number>);
+
+  const totalReports = Object.values(statusMap).reduce((sum, count) => sum + count, 0);
+  const pendingReports = statusMap['PENDING'] || 0;
+  const assignedReports = statusMap['ASSIGNED'] || 0;
+  const inProgressReports = statusMap['IN_PROGRESS'] || 0;
+  const resolvedReports = statusMap['RESOLVED'] || 0;
+  const rejectedReports = statusMap['REJECTED'] || 0;
+
+  // Aggregate user counts by role in a single query
+  const userCountsRaw = await prisma.user.groupBy({
+    by: ['role'],
+    _count: { id: true },
+  });
+
+  const userMap = userCountsRaw.reduce((acc, curr) => {
+    acc[curr.role] = curr._count.id;
+    return acc;
+  }, {} as Record<string, number>);
+
+  const totalUsers = userMap['CITIZEN'] || 0;
+  const totalCollectors = userMap['COLLECTOR'] || 0;
 
   // Breakdown by waste type
   const reportsByWasteTypeRaw = await prisma.wasteReport.groupBy({
