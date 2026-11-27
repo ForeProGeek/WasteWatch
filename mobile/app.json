@@ -17,6 +17,8 @@
       }
     },
     "android": {
+      "package": "com.wastewatch.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#10b981"
       },
