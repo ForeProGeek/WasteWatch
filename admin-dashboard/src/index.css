@@ -20,6 +20,11 @@
   padding: 0;
 }
 
+html, body, #root {
+  width: 100%;
+  height: 100%;
+}
+
 body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background-color: var(--bg-main);
@@ -30,12 +35,14 @@ body {
 /* Layout */
 .dashboard-layout {
   display: flex;
+  width: 100%;
   height: 100vh;
   overflow: hidden;
 }
 
 .sidebar {
   width: var(--sidebar-w);
+  min-width: var(--sidebar-w);
   background: #ffffff;
   border-right: 1px solid var(--border);
   display: flex;
@@ -78,6 +85,7 @@ body {
 
 .main-content {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
