@@ -42,7 +42,8 @@
         {
           "photosPermission": "Allow WasteWatch to access your photos to attach waste evidence."
         }
-      ]
+      ],
+      "./plugins/withCleartextTraffic"
     ]
   }
 }
