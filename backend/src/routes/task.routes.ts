@@ -1,7 +1,5 @@
 // ============================================
 // WasteWatch - Collection Task Routes
-// Endpoints for collectors to view assigned tasks,
-// update task progress/status, and submit proof.
 // ============================================
 
 import { Router } from 'express';
@@ -11,21 +9,23 @@ import {
   uploadProof,
 } from '../controllers/task.controller';
 import { authenticate, authorize } from '../middleware/auth';
-import { uploadProofImages } from '../middleware/upload';
+import { uploadProofImages, validateUploadedImages } from '../middleware/upload';
+import { uploadRateLimiter } from '../middleware/rateLimit';
+import { asyncHandler } from '../middleware/errorHandler';
 
 const router = Router();
 
-// All task routes require authentication and COLLECTOR or ADMIN role
 router.use(authenticate, authorize('COLLECTOR', 'ADMIN'));
 
-// Get tasks assigned to the current collector
-router.get('/', getAssignedTasks);
-router.get('/assigned', getAssignedTasks);
-
-// Update status of a specific task
-router.patch('/:id/status', updateTaskStatus);
-
-// Upload proof-of-clearance images
-router.post('/:id/proof', uploadProofImages, uploadProof);
+router.get('/', asyncHandler(getAssignedTasks));
+router.get('/assigned', asyncHandler(getAssignedTasks));
+router.patch('/:id/status', asyncHandler(updateTaskStatus));
+router.post(
+  '/:id/proof',
+  uploadRateLimiter,
+  uploadProofImages,
+  validateUploadedImages,
+  asyncHandler(uploadProof)
+);
 
 export default router;

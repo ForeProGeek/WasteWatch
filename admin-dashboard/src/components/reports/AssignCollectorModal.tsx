@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Collector, WasteReport } from '../../types';
 import { adminApi } from '../../api/admin.api';
-import { X, Truck } from 'lucide-react';
+import { X, Truck, MapPin } from 'lucide-react';
 
 interface AssignCollectorModalProps {
   report: WasteReport | null;
@@ -26,8 +26,9 @@ export const AssignCollectorModal: React.FC<AssignCollectorModalProps> = ({
       adminApi
         .getCollectors()
         .then((data) => {
-          setCollectors(data);
-          if (data.length > 0) setSelectedCollectorId(data[0].id);
+          const active = data.filter((c) => c.isActive !== false);
+          setCollectors(active);
+          if (active.length > 0) setSelectedCollectorId(active[0].id);
         })
         .catch(() => setError('Failed to load active collectors.'));
     }
@@ -48,8 +49,8 @@ export const AssignCollectorModal: React.FC<AssignCollectorModalProps> = ({
       await adminApi.assignReport(report.id, selectedCollectorId, priority, notes);
       onAssigned();
       onClose();
-    } catch {
-      setError('Failed to dispatch collector. Please try again.');
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Failed to dispatch collector. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -76,7 +77,10 @@ export const AssignCollectorModal: React.FC<AssignCollectorModalProps> = ({
 
         <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', marginBottom: '20px' }}>
           <div style={{ fontSize: '14px', fontWeight: 600 }}>{report.title}</div>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>📍 {report.address || 'GPS Coordinate Pin'}</div>
+          <div style={{ fontSize: '12px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}>
+            <MapPin size={12} />
+            <span>{report.address || 'GPS Coordinate Pin'}</span>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>

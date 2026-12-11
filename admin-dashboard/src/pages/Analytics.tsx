@@ -34,7 +34,11 @@ export const Analytics: React.FC = () => {
     return <div style={{ padding: '40px', textAlign: 'center' }}>Loading analytics...</div>;
   }
 
-  // Category chart data
+  const total = data.summary.totalReports || 0;
+  const resolved = data.summary.resolvedReports || 0;
+  const collected = data.summary.collectedReports || 0;
+  const resolutionRate = total > 0 ? Math.round(((resolved + collected) / total) * 100) : 0;
+
   const categoryLabels = Object.keys(data.reportsByWasteType);
   const categoryValues = Object.values(data.reportsByWasteType);
 
@@ -51,13 +55,13 @@ export const Analytics: React.FC = () => {
           '#ef4444',
           '#8b5cf6',
           '#ec4899',
+          '#06b6d4',
           '#64748b',
         ],
       },
     ],
   };
 
-  // Severity chart data
   const severityLabels = Object.keys(data.reportsBySeverity);
   const severityValues = Object.values(data.reportsBySeverity);
 
@@ -77,8 +81,27 @@ export const Analytics: React.FC = () => {
       <div>
         <h1 style={{ fontSize: '24px', fontWeight: 700 }}>Analytics & Environmental Reports</h1>
         <p style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
-          Breakdown of waste streams, hazard severities, and municipal resolution efficiency
+          Breakdown of waste streams, hazard severities, and municipal clearance performance
         </p>
+      </div>
+
+      <div className="stat-grid">
+        <div className="card">
+          <div className="stat-card-title">Clearance Rate</div>
+          <div className="stat-card-value" style={{ color: '#047857' }}>{resolutionRate}%</div>
+        </div>
+        <div className="card">
+          <div className="stat-card-title">Awaiting Admin Sign-Off</div>
+          <div className="stat-card-value" style={{ color: '#0f766e' }}>{collected}</div>
+        </div>
+        <div className="card">
+          <div className="stat-card-title">Registered Citizens</div>
+          <div className="stat-card-value">{data.summary.totalCitizens}</div>
+        </div>
+        <div className="card">
+          <div className="stat-card-title">Active Field Fleet</div>
+          <div className="stat-card-value">{data.summary.totalCollectors}</div>
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px' }}>
@@ -86,18 +109,30 @@ export const Analytics: React.FC = () => {
           <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '20px' }}>
             Waste Streams by Category
           </h3>
-          <div style={{ maxHeight: '320px', display: 'flex', justifyContent: 'center' }}>
-            <Doughnut data={categoryChartData} />
-          </div>
+          {categoryLabels.length === 0 ? (
+            <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
+              No report data available yet.
+            </div>
+          ) : (
+            <div style={{ maxHeight: '320px', display: 'flex', justifyContent: 'center' }}>
+              <Doughnut data={categoryChartData} />
+            </div>
+          )}
         </div>
 
         <div className="card">
           <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '20px' }}>
             Report Severity Breakdown
           </h3>
-          <div style={{ maxHeight: '320px' }}>
-            <Bar data={severityChartData} options={{ responsive: true, maintainAspectRatio: false }} />
-          </div>
+          {severityLabels.length === 0 ? (
+            <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
+              No severity data available yet.
+            </div>
+          ) : (
+            <div style={{ height: '320px' }}>
+              <Bar data={severityChartData} options={{ responsive: true, maintainAspectRatio: false }} />
+            </div>
+          )}
         </div>
       </div>
     </>

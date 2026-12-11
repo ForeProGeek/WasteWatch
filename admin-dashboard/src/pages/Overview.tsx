@@ -99,7 +99,9 @@ export const Overview: React.FC = () => {
             {s?.resolvedReports ?? 0}
           </div>
           <span style={{ fontSize: '12px', color: '#10b981', marginTop: '6px', display: 'block' }}>
-            Cleared & verified
+            {(s?.collectedReports ?? 0) > 0
+              ? `${s?.collectedReports} collected awaiting sign-off`
+              : 'Cleared & verified'}
           </span>
         </div>
       </div>
@@ -107,7 +109,7 @@ export const Overview: React.FC = () => {
       {/* Live Map Preview */}
       <div className="card">
         <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '16px' }}>
-          📍 Live Waste Hotspot Map
+          Live Waste Hotspot Map
         </h3>
         <WasteMapView
           reports={recentReports}
@@ -149,7 +151,7 @@ export const Overview: React.FC = () => {
                     </span>
                   </td>
                   <td>
-                    {report.status === 'PENDING' ? (
+                    {(report.status === 'PENDING' || report.status === 'VERIFIED') ? (
                       <button
                         onClick={() => setSelectedReport(report)}
                         className="btn btn-primary"
@@ -158,7 +160,7 @@ export const Overview: React.FC = () => {
                         Dispatch
                       </button>
                     ) : (
-                      <span style={{ fontSize: '12px', color: '#64748b' }}>Assigned</span>
+                      <span style={{ fontSize: '12px', color: '#64748b' }}>{report.status}</span>
                     )}
                   </td>
                 </tr>

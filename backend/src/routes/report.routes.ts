@@ -1,8 +1,5 @@
 // ============================================
 // WasteWatch - Waste Report Routes
-// Endpoints for submitting reports, fetching
-// user reports, querying nearby reports via
-// PostGIS spatial filters, and getting details.
 // ============================================
 
 import { Router } from 'express';
@@ -13,20 +10,23 @@ import {
   getReportById,
 } from '../controllers/report.controller';
 import { authenticate } from '../middleware/auth';
-import { uploadReportImages } from '../middleware/upload';
+import { uploadReportImages, validateUploadedImages } from '../middleware/upload';
+import { uploadRateLimiter } from '../middleware/rateLimit';
+import { asyncHandler } from '../middleware/errorHandler';
 
 const router = Router();
 
-// Submit a new waste report (with optional image uploads)
-router.post('/', authenticate, uploadReportImages, createReport);
+router.post(
+  '/',
+  authenticate,
+  uploadRateLimiter,
+  uploadReportImages,
+  validateUploadedImages,
+  asyncHandler(createReport)
+);
 
-// Get current user's submitted reports
-router.get('/mine', authenticate, getMyReports);
-
-// PostGIS spatial query: get reports within a radius
-router.get('/nearby', authenticate, getNearbyReports);
-
-// Get single report details by ID
-router.get('/:id', authenticate, getReportById);
+router.get('/mine', authenticate, asyncHandler(getMyReports));
+router.get('/nearby', authenticate, asyncHandler(getNearbyReports));
+router.get('/:id', authenticate, asyncHandler(getReportById));
 
 export default router;

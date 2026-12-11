@@ -19,13 +19,12 @@ export const RegisterScreen = ({ navigation }: any) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<'CITIZEN' | 'COLLECTOR'>('CITIZEN');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const { register } = useAuth();
 
   const handleRegister = async () => {
-    if (!firstName || !lastName || !email || !password) {
+    if (!firstName.trim() || !lastName.trim() || !email.trim() || !password) {
       setError('Please fill in all required fields.');
       return;
     }
@@ -34,15 +33,15 @@ export const RegisterScreen = ({ navigation }: any) => {
       setLoading(true);
       setError('');
       await register({
-        firstName,
-        lastName,
-        email,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        email: email.trim(),
         password,
-        phone: phone || undefined,
-        role,
+        phone: phone.trim() || undefined,
       });
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || 'Registration failed');
+      const firstValidationMsg = err?.response?.data?.errors?.[0]?.message;
+      setError(firstValidationMsg || err?.response?.data?.message || err?.message || 'Registration failed');
     } finally {
       setLoading(false);
     }
@@ -56,7 +55,7 @@ export const RegisterScreen = ({ navigation }: any) => {
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.header}>
           <Text style={styles.title}>Join WasteWatch</Text>
-          <Text style={styles.subtitle}>Help keep your neighborhood clean</Text>
+          <Text style={styles.subtitle}>Create a citizen account to report waste in your area</Text>
         </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -94,38 +93,21 @@ export const RegisterScreen = ({ navigation }: any) => {
             value={phone}
             onChangeText={setPhone}
             keyboardType="phone-pad"
-            placeholder="+234..."
+            placeholder="+2348012345678"
           />
 
-          <Text style={styles.label}>Password (min 8 chars, 1 uppercase, 1 number)</Text>
+          <Text style={styles.label}>Password (min 8 chars, 1 uppercase, 1 lowercase, 1 number)</Text>
           <TextInput
             style={styles.input}
             value={password}
             onChangeText={setPassword}
             secureTextEntry
-            placeholder="••••••••"
+            placeholder="Create a strong password"
           />
 
-          <Text style={styles.label}>Register As:</Text>
-          <View style={styles.roleContainer}>
-            <TouchableOpacity
-              style={[styles.roleOption, role === 'CITIZEN' && styles.roleActive]}
-              onPress={() => setRole('CITIZEN')}
-            >
-              <Text style={[styles.roleText, role === 'CITIZEN' && styles.roleTextActive]}>
-                Citizen Reporter
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.roleOption, role === 'COLLECTOR' && styles.roleActive]}
-              onPress={() => setRole('COLLECTOR')}
-            >
-              <Text style={[styles.roleText, role === 'COLLECTOR' && styles.roleTextActive]}>
-                Waste Collector
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <Text style={styles.roleNotice}>
+            Field collector accounts are provisioned directly by your municipal administrator.
+          </Text>
 
           <TouchableOpacity
             style={styles.btnPrimary}
@@ -135,7 +117,7 @@ export const RegisterScreen = ({ navigation }: any) => {
             {loading ? (
               <ActivityIndicator color={colors.white} />
             ) : (
-              <Text style={styles.btnText}>Create Account</Text>
+              <Text style={styles.btnText}>Create Citizen Account</Text>
             )}
           </TouchableOpacity>
 
@@ -156,7 +138,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1, padding: 24, justifyContent: 'center' },
   header: { alignItems: 'center', marginBottom: 24 },
   title: { fontSize: 24, fontWeight: '700', color: colors.text },
-  subtitle: { fontSize: 14, color: colors.textSecondary, marginTop: 4 },
+  subtitle: { fontSize: 14, color: colors.textSecondary, marginTop: 4, textAlign: 'center' },
   error: {
     backgroundColor: '#fee2e2',
     color: '#b91c1c',
@@ -185,22 +167,15 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     backgroundColor: '#f8fafc',
   },
-  roleContainer: { flexDirection: 'row', gap: 10, marginBottom: 20 },
-  roleOption: {
-    flex: 1,
+  roleNotice: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    backgroundColor: '#f1f5f9',
     padding: 10,
     borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    backgroundColor: '#f8fafc',
+    marginBottom: 16,
+    lineHeight: 17,
   },
-  roleActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primaryLight,
-  },
-  roleText: { fontSize: 13, color: colors.textSecondary, fontWeight: '500' },
-  roleTextActive: { color: colors.primaryDark, fontWeight: '700' },
   btnPrimary: {
     backgroundColor: colors.primary,
     paddingVertical: 14,

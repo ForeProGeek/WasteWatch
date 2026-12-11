@@ -51,7 +51,15 @@ export interface WasteReport {
   longitude: number;
   address?: string;
   city?: string;
+  distanceKm?: number;
   distanceMeters?: number;
+  rejectionReason?: string;
+  tasks?: Array<{
+    id: string;
+    status: TaskStatus;
+    proofImageUrls?: string[];
+    completedAt?: string;
+  }>;
   createdAt: string;
 }
 
@@ -60,7 +68,18 @@ export interface CollectionTask {
   status: TaskStatus;
   priority: number;
   notes?: string;
+  proofImageUrls?: string[];
   report: WasteReport;
   scheduledFor?: string;
+  createdAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  reportId?: string | null;
   createdAt: string;
 }

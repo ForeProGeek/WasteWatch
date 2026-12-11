@@ -1,6 +1,6 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { ReportScreen } from '../screens/citizen/ReportScreen';
 import { NearbyMapScreen } from '../screens/citizen/NearbyMapScreen';
 import { MyReportsScreen } from '../screens/citizen/MyReportsScreen';
@@ -24,7 +24,9 @@ export const CitizenNavigator = () => {
         component={ReportScreen}
         options={{
           tabBarLabel: 'Report',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>📸</Text>,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="camera-outline" size={size} color={color} />
+          ),
         }}
       />
       <Tab.Screen
@@ -32,7 +34,9 @@ export const CitizenNavigator = () => {
         component={NearbyMapScreen}
         options={{
           tabBarLabel: 'Nearby',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>📍</Text>,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="location-outline" size={size} color={color} />
+          ),
         }}
       />
       <Tab.Screen
@@ -40,7 +44,9 @@ export const CitizenNavigator = () => {
         component={MyReportsScreen}
         options={{
           tabBarLabel: 'My Reports',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>📋</Text>,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="list-outline" size={size} color={color} />
+          ),
         }}
       />
       <Tab.Screen
@@ -48,7 +54,9 @@ export const CitizenNavigator = () => {
         component={ProfileScreen}
         options={{
           tabBarLabel: 'Profile',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>👤</Text>,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="person-outline" size={size} color={color} />
+          ),
         }}
       />
     </Tab.Navigator>

@@ -57,6 +57,8 @@ export interface WasteReport {
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
+  adminNote?: string;
+  rejectionReason?: string;
   reporter?: {
     id: string;
     firstName: string;
@@ -68,6 +70,8 @@ export interface WasteReport {
     id: string;
     status: TaskStatus;
     priority: number;
+    proofImageUrls?: string[];
+    completedAt?: string;
     collector: {
       id: string;
       firstName: string;
@@ -84,7 +88,9 @@ export interface Collector {
   email: string;
   phone?: string;
   avatarUrl?: string;
+  isActive?: boolean;
   activeTasksCount: number;
+  completedTasksCount?: number;
 }
 
 export interface HeatmapPoint {
@@ -102,6 +108,7 @@ export interface AnalyticsSummary {
     pendingReports: number;
     assignedReports: number;
     inProgressReports: number;
+    collectedReports?: number;
     resolvedReports: number;
     rejectedReports: number;
     reportsToday: number;

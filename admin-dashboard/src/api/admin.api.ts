@@ -2,7 +2,6 @@ import apiClient from './client';
 import { AnalyticsSummary, Collector, HeatmapPoint, WasteReport } from '../types';
 
 export const adminApi = {
-  // Authentication
   login: async (email: string, password: string) => {
     const res = await apiClient.post('/auth/login', { email, password });
     return res.data;
@@ -13,13 +12,11 @@ export const adminApi = {
     return res.data.data;
   },
 
-  // Overview Analytics
   getAnalytics: async (): Promise<AnalyticsSummary> => {
     const res = await apiClient.get('/admin/analytics');
     return res.data.data;
   },
 
-  // Heatmap Points
   getHeatmapData: async (days = 30, wasteType?: string): Promise<HeatmapPoint[]> => {
     const res = await apiClient.get('/admin/heatmap', {
       params: { days, wasteType },
@@ -27,7 +24,6 @@ export const adminApi = {
     return res.data.data;
   },
 
-  // All Reports with filtering
   getReports: async (params: {
     status?: string;
     wasteType?: string;
@@ -39,7 +35,6 @@ export const adminApi = {
     return res.data;
   },
 
-  // Assign Report to Collector
   assignReport: async (
     reportId: string,
     collectorId: string,
@@ -54,9 +49,39 @@ export const adminApi = {
     return res.data.data;
   },
 
-  // Active Collectors list
+  updateReportStatus: async (
+    reportId: string,
+    status: 'VERIFIED' | 'RESOLVED' | 'REJECTED',
+    note?: string
+  ): Promise<WasteReport> => {
+    const res = await apiClient.patch(`/admin/reports/${reportId}/status`, {
+      status,
+      ...(status === 'REJECTED' ? { rejectionReason: note } : { adminNote: note }),
+    });
+    return res.data.data;
+  },
+
   getCollectors: async (): Promise<Collector[]> => {
     const res = await apiClient.get('/admin/collectors');
+    return res.data.data;
+  },
+
+  createCollector: async (payload: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    password: string;
+    phone?: string;
+  }) => {
+    const res = await apiClient.post('/admin/users', {
+      ...payload,
+      role: 'COLLECTOR',
+    });
+    return res.data.data;
+  },
+
+  toggleUserStatus: async (userId: string, isActive: boolean) => {
+    const res = await apiClient.patch(`/admin/users/${userId}/status`, { isActive });
     return res.data.data;
   },
 };

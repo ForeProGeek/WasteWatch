@@ -1,38 +1,32 @@
 // ============================================
 // WasteWatch - Admin Routes
-// Protected endpoints for administrators:
-// report management, task dispatch, analytics,
-// heatmap data, and collector performance.
 // ============================================
 
 import { Router } from 'express';
 import {
   getAllReports,
   assignReportToCollector,
+  updateReportStatus,
   getAnalytics,
   getHeatmapData,
   getAllCollectors,
+  createStaffUser,
+  toggleUserStatus,
 } from '../controllers/admin.controller';
 import { authenticate, authorize } from '../middleware/auth';
+import { asyncHandler } from '../middleware/errorHandler';
 
 const router = Router();
 
-// All admin routes require ADMIN role
 router.use(authenticate, authorize('ADMIN'));
 
-// Reports list with filters & pagination
-router.get('/reports', getAllReports);
-
-// Assign report to a collector
-router.post('/reports/:id/assign', assignReportToCollector);
-
-// Overview analytics & metrics
-router.get('/analytics', getAnalytics);
-
-// Heatmap coordinates
-router.get('/heatmap', getHeatmapData);
-
-// List of all active collectors
-router.get('/collectors', getAllCollectors);
+router.get('/reports', asyncHandler(getAllReports));
+router.post('/reports/:id/assign', asyncHandler(assignReportToCollector));
+router.patch('/reports/:id/status', asyncHandler(updateReportStatus));
+router.get('/analytics', asyncHandler(getAnalytics));
+router.get('/heatmap', asyncHandler(getHeatmapData));
+router.get('/collectors', asyncHandler(getAllCollectors));
+router.post('/users', asyncHandler(createStaffUser));
+router.patch('/users/:id/status', asyncHandler(toggleUserStatus));
 
 export default router;

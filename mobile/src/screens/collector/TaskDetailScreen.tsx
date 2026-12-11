@@ -11,14 +11,19 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { tasksApi } from '../../api/tasks.api';
 import { cameraService } from '../../services/camera.service';
+import { buildImageFilePart } from '../../utils/mediaUpload';
 import { colors } from '../../theme/colors';
 
 export const TaskDetailScreen = ({ route, navigation }: any) => {
   const { task } = route.params;
   const [status, setStatus] = useState(task.status);
   const [proofImageUri, setProofImageUri] = useState<string | null>(null);
+  const [proofUploaded, setProofUploaded] = useState(
+    Array.isArray(task.proofImageUrls) && task.proofImageUrls.length > 0
+  );
   const [updating, setUpdating] = useState(false);
 
   const report = task.report;
@@ -56,32 +61,42 @@ export const TaskDetailScreen = ({ route, navigation }: any) => {
 
   const handleTakeProofPhoto = async () => {
     const uri = await cameraService.takePhoto();
-    if (uri) setProofImageUri(uri);
+    if (uri) {
+      setProofImageUri(uri);
+      setProofUploaded(false);
+    }
   };
 
   const handleSubmitProof = async () => {
-    if (!proofImageUri) {
+    if (!proofImageUri && !proofUploaded) {
       Alert.alert('Evidence Required', 'Please take an after-cleanup photo first.');
       return;
     }
 
     try {
       setUpdating(true);
-      const formData = new FormData();
-      const filename = proofImageUri.split('/').pop() || 'proof.jpg';
-      const match = /\.(\w+)$/.exec(filename);
-      const type = match ? `image/${match[1]}` : `image/jpeg`;
+      let currentStatus = status;
 
-      formData.append('proofImages', {
-        uri: proofImageUri,
-        name: filename,
-        type,
-      } as any);
+      if (currentStatus === 'ASSIGNED' || currentStatus === 'ACCEPTED') {
+        await tasksApi.updateTaskStatus(task.id, 'EN_ROUTE');
+        currentStatus = 'EN_ROUTE';
+        setStatus('EN_ROUTE');
+      }
+      if (currentStatus === 'EN_ROUTE') {
+        await tasksApi.updateTaskStatus(task.id, 'IN_PROGRESS');
+        setStatus('IN_PROGRESS');
+      }
 
-      await tasksApi.uploadProof(task.id, formData);
-      await tasksApi.updateTaskStatus(task.id, 'COMPLETED', 'Site cleared and verified.');
+      if (!proofUploaded && proofImageUri) {
+        const formData = new FormData();
+        formData.append('proofImages', buildImageFilePart(proofImageUri, 'proof') as any);
+        await tasksApi.uploadProof(task.id, formData);
+        setProofUploaded(true);
+      }
+
+      await tasksApi.updateTaskStatus(task.id, 'COMPLETED', 'Site cleared and proof uploaded.');
       setStatus('COMPLETED');
-      Alert.alert('Task Completed!', 'Clearance proof submitted. Great work!', [
+      Alert.alert('Task Completed', 'Clearance proof submitted successfully.', [
         { text: 'Done', onPress: () => navigation.goBack() },
       ]);
     } catch (err: any) {
@@ -96,7 +111,6 @@ export const TaskDetailScreen = ({ route, navigation }: any) => {
       <Text style={styles.title}>{report.title}</Text>
       <Text style={styles.desc}>{report.description}</Text>
 
-      {/* Citizen Evidence Image */}
       {report.imageUrls && report.imageUrls[0] ? (
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Reported Waste Photo</Text>
@@ -104,26 +118,30 @@ export const TaskDetailScreen = ({ route, navigation }: any) => {
         </View>
       ) : null}
 
-      {/* Location & Navigation */}
       <View style={styles.section}>
-        <Text style={styles.sectionLabel}>📍 Location</Text>
-        <Text style={styles.addressText}>{report.address || `${report.latitude}, ${report.longitude}`}</Text>
+        <View style={styles.labelRow}>
+          <Ionicons name="location-outline" size={16} color={colors.text} />
+          <Text style={styles.sectionLabel}>Location</Text>
+        </View>
+        <Text style={styles.addressText}>
+          {report.address || `${report.latitude}, ${report.longitude}`}
+        </Text>
         <TouchableOpacity style={styles.navButton} onPress={openNavigation}>
-          <Text style={styles.navButtonText}>🗺️ Open Turn-by-Turn Navigation</Text>
+          <Ionicons name="navigate-outline" size={16} color={colors.white} />
+          <Text style={styles.navButtonText}>Open Turn-by-Turn Navigation</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Status Progress */}
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>Status: {status}</Text>
         <View style={styles.buttonRow}>
-          {status === 'ASSIGNED' && (
+          {(status === 'ASSIGNED' || status === 'ACCEPTED') && (
             <TouchableOpacity
               style={[styles.actionBtn, { backgroundColor: '#f59e0b' }]}
               onPress={() => handleUpdateStatus('EN_ROUTE')}
               disabled={updating}
             >
-              <Text style={styles.actionBtnText}>Mark En Route 🚛</Text>
+              <Text style={styles.actionBtnText}>Mark En Route</Text>
             </TouchableOpacity>
           )}
 
@@ -133,41 +151,51 @@ export const TaskDetailScreen = ({ route, navigation }: any) => {
               onPress={() => handleUpdateStatus('IN_PROGRESS')}
               disabled={updating}
             >
-              <Text style={styles.actionBtnText}>Arrived at Site 📍</Text>
+              <Text style={styles.actionBtnText}>Arrived at Site</Text>
             </TouchableOpacity>
           )}
         </View>
       </View>
 
-      {/* Proof of Clearance */}
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel}>📸 Cleanup Proof</Text>
-        <Text style={styles.helperText}>
-          Take a photo of the cleared area before marking this task complete.
-        </Text>
+      {status !== 'COMPLETED' && status !== 'CANCELLED' && (
+        <View style={styles.section}>
+          <View style={styles.labelRow}>
+            <Ionicons name="camera-outline" size={16} color={colors.text} />
+            <Text style={styles.sectionLabel}>Cleanup Proof</Text>
+          </View>
+          <Text style={styles.helperText}>
+            Capture an after-cleanup photo of the cleared area to complete this task.
+          </Text>
 
-        {proofImageUri ? (
-          <Image source={{ uri: proofImageUri }} style={styles.photo} />
-        ) : null}
+          {(proofImageUri || task.proofImageUrls?.[0]) ? (
+            <Image
+              source={{ uri: (proofImageUri || task.proofImageUrls?.[0]) as string }}
+              style={styles.photo}
+            />
+          ) : null}
 
-        <TouchableOpacity style={styles.cameraBtn} onPress={handleTakeProofPhoto}>
-          <Text style={styles.cameraBtnText}>📷 Snap After-Cleanup Photo</Text>
-        </TouchableOpacity>
-
-        {proofImageUri && status !== 'COMPLETED' ? (
-          <TouchableOpacity
-            style={styles.completeBtn}
-            onPress={handleSubmitProof}
-            disabled={updating}
-          >
-            {updating ? (
-              <ActivityIndicator color={colors.white} />
-            ) : (
-              <Text style={styles.completeBtnText}>Submit Proof & Complete Task ✅</Text>
-            )}
+          <TouchableOpacity style={styles.cameraBtn} onPress={handleTakeProofPhoto}>
+            <Ionicons name="camera-outline" size={16} color={colors.text} />
+            <Text style={styles.cameraBtnText}>
+              {proofImageUri ? 'Retake After-Cleanup Photo' : 'Snap After-Cleanup Photo'}
+            </Text>
           </TouchableOpacity>
-        ) : null}
-      </View>
+
+          {(proofImageUri || proofUploaded) ? (
+            <TouchableOpacity
+              style={styles.completeBtn}
+              onPress={handleSubmitProof}
+              disabled={updating}
+            >
+              {updating ? (
+                <ActivityIndicator color={colors.white} />
+              ) : (
+                <Text style={styles.completeBtnText}>Submit Proof & Complete Task</Text>
+              )}
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
     </ScrollView>
   );
 };
@@ -185,10 +213,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
   sectionLabel: { fontSize: 14, fontWeight: '700', color: colors.text, marginBottom: 8 },
   photo: { width: '100%', height: 180, borderRadius: 8, marginBottom: 10 },
   addressText: { fontSize: 13, color: colors.textSecondary, marginBottom: 12 },
   navButton: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
     backgroundColor: '#0284c7',
     paddingVertical: 12,
     borderRadius: 8,
@@ -200,6 +232,9 @@ const styles = StyleSheet.create({
   actionBtnText: { color: colors.white, fontWeight: '700', fontSize: 14 },
   helperText: { fontSize: 12, color: colors.textSecondary, marginBottom: 10 },
   cameraBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 12,

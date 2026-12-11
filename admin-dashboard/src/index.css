@@ -147,8 +147,10 @@ body {
 }
 
 .badge-pending { background: #fef3c7; color: #b45309; }
+.badge-verified { background: #e0e7ff; color: #3730a3; }
 .badge-assigned { background: #dbeafe; color: #1d4ed8; }
 .badge-in_progress { background: #ffedd5; color: #c2410c; }
+.badge-collected { background: #ccfbf1; color: #0f766e; }
 .badge-resolved { background: #d1fae5; color: #047857; }
 .badge-rejected { background: #fee2e2; color: #b91c1c; }
 
@@ -219,6 +221,15 @@ body {
 
 .btn-outline:hover {
   background: #f1f5f9;
+}
+
+.btn-danger {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.btn-danger:hover {
+  background: #fecaca;
 }
 
 /* Modal */

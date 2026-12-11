@@ -45,7 +45,7 @@ export function globalErrorHandler(
   _next: NextFunction
 ): void {
   // Log the error for debugging
-  console.error('❌ Error:', {
+  console.error('[ERROR]', {
     name: err.name,
     message: err.message,
     stack: process.env.NODE_ENV === 'development' ? err.stack : undefined,

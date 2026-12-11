@@ -26,7 +26,7 @@ function initializeFirebase(): admin.app.App {
 
   if (!serviceAccountPath) {
     console.log(
-      'ℹ️  FIREBASE_SERVICE_ACCOUNT_PATH not set. Local file storage will be used for uploads.'
+      '[INFO] FIREBASE_SERVICE_ACCOUNT_PATH not set. Local file storage will be used for uploads.'
     );
     return admin.initializeApp({
       storageBucket: storageBucket || undefined,
@@ -38,7 +38,7 @@ function initializeFirebase(): admin.app.App {
 
   if (!fs.existsSync(resolvedPath)) {
     console.log(
-      `ℹ️  Firebase service account not found (${path.basename(resolvedPath)}). Local file storage will be used for uploads.`
+      `[INFO] Firebase service account not found (${path.basename(resolvedPath)}). Local file storage will be used for uploads.`
     );
     return admin.initializeApp({
       storageBucket: storageBucket || undefined,
@@ -57,7 +57,7 @@ function initializeFirebase(): admin.app.App {
       storageBucket: storageBucket || undefined,
     });
   } catch (err: any) {
-    console.warn(`⚠️  Failed to parse Firebase service account: ${err.message}. Using local storage fallback.`);
+    console.warn(`[WARN] Failed to parse Firebase service account: ${err.message}. Using local storage fallback.`);
     return admin.initializeApp({
       storageBucket: storageBucket || undefined,
     });

@@ -1,10 +1,14 @@
+import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 export const cameraService = {
   takePhoto: async (): Promise<string | null> => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
-      alert('Camera permission is required to capture waste dumping evidence.');
+      Alert.alert(
+        'Camera Permission Required',
+        'Camera access is required to capture photographic evidence.'
+      );
       return null;
     }
 
@@ -24,7 +28,10 @@ export const cameraService = {
   pickFromGallery: async (): Promise<string | null> => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      alert('Photo gallery permission is required.');
+      Alert.alert(
+        'Gallery Permission Required',
+        'Photo library access is required to select evidence photos.'
+      );
       return null;
     }
 

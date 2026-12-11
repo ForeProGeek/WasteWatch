@@ -12,7 +12,6 @@ export const authApi = {
     firstName: string;
     lastName: string;
     phone?: string;
-    role?: 'CITIZEN' | 'COLLECTOR';
   }) => {
     const res = await apiClient.post('/auth/register', payload);
     return res.data;

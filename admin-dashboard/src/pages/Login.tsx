@@ -4,8 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { Trash2, Lock, Mail } from 'lucide-react';
 
 export const Login: React.FC = () => {
-  const [email, setEmail] = useState('admin@wastewatch.ng');
-  const [password, setPassword] = useState('Password123!');
+  const [email, setEmail] = useState(import.meta.env.DEV ? 'admin@wastewatch.ng' : '');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -87,9 +87,11 @@ export const Login: React.FC = () => {
           </button>
         </form>
 
-        <div style={{ marginTop: '24px', textAlign: 'center', fontSize: '12px', color: '#94a3b8' }}>
-          Demo Admin: <code>admin@wastewatch.ng</code> / <code>Password123!</code>
-        </div>
+        {import.meta.env.DEV && (
+          <div style={{ marginTop: '24px', textAlign: 'center', fontSize: '12px', color: '#94a3b8' }}>
+            Development environment: sign in with a provisioned administrator account.
+          </div>
+        )}
       </div>
     </div>
   );

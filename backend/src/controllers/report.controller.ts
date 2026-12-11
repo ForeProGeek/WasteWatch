@@ -1,11 +1,12 @@
 // ============================================
 // WasteWatch - Report Controller
 // Handles waste report CRUD operations with
-// Firebase image upload and PostGIS spatial
+// image upload and parameterized PostGIS spatial
 // queries for nearby report discovery.
 // ============================================
 
-import { Request, Response } from 'express';
+import { Response } from 'express';
+import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import { AuthenticatedRequest, ReportWithDistance } from '../types';
 import { sendSuccess, sendError, buildPaginationMeta } from '../utils/apiResponse';
@@ -18,15 +19,14 @@ import {
 import { uploadMultipleToFirebase } from '../services/firebase.service';
 import { reverseGeocode } from '../services/geocoding.service';
 
-/**
- * Create a new waste report.
- * Uploads images to Firebase, reverse geocodes the coordinates,
- * and inserts the report with a PostGIS geometry point.
- *
- * POST /api/reports
- * Body: multipart/form-data with fields + images
- * Requires: Bearer token (CITIZEN role)
- */
+function getRequestBaseUrl(req: AuthenticatedRequest): string {
+  const host = req.get('host');
+  if (!host) {
+    return `http://localhost:${process.env.PORT || '5000'}`;
+  }
+  return `${req.protocol}://${host}`;
+}
+
 export async function createReport(
   req: AuthenticatedRequest,
   res: Response
@@ -36,18 +36,19 @@ export async function createReport(
     return;
   }
 
-  // Parse numeric fields from multipart form data
   const body = {
     ...req.body,
     latitude: parseFloat(req.body.latitude),
     longitude: parseFloat(req.body.longitude),
   };
 
-  // Validate request body
   const validation = createReportSchema.safeParse(body);
   if (!validation.success) {
-    sendError(res, 'Validation failed', 400,
-      validation.error.errors.map(e => ({
+    sendError(
+      res,
+      'Validation failed',
+      400,
+      validation.error.errors.map((e) => ({
         field: e.path.join('.'),
         message: e.message,
       }))
@@ -57,12 +58,17 @@ export async function createReport(
 
   const data = validation.data;
 
-  // Upload images to Firebase Storage (if any)
   let imageUrls: string[] = [];
+  let uploadedPaths: string[] = [];
   if (req.files && Array.isArray(req.files) && req.files.length > 0) {
     try {
-      const uploadResults = await uploadMultipleToFirebase(req.files, 'reports');
+      const uploadResults = await uploadMultipleToFirebase(
+        req.files,
+        'reports',
+        getRequestBaseUrl(req)
+      );
       imageUrls = uploadResults.map((r) => r.url);
+      uploadedPaths = uploadResults.map((r) => r.path);
     } catch (uploadError) {
       console.error('Image upload failed:', uploadError);
       sendError(res, 'Failed to upload images. Please try again.', 500);
@@ -70,7 +76,6 @@ export async function createReport(
     }
   }
 
-  // Reverse geocode coordinates to get address info
   let geoResult = {
     address: data.address || null,
     city: null as string | null,
@@ -90,37 +95,49 @@ export async function createReport(
     console.warn('Reverse geocoding failed, using provided address:', geoError);
   }
 
-  // Create the report record in the database
-  const report = await prisma.wasteReport.create({
-    data: {
-      title: data.title,
-      description: data.description,
-      wasteType: data.wasteType,
-      severity: data.severity,
-      imageUrls,
-      latitude: data.latitude,
-      longitude: data.longitude,
-      address: geoResult.address,
-      city: geoResult.city,
-      state: geoResult.state,
-      country: geoResult.country,
-      reporterNote: data.reporterNote || null,
-      reporterId: req.user.userId,
-    },
-    include: {
-      reporter: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
+  let report;
+  try {
+    report = await prisma.wasteReport.create({
+      data: {
+        title: data.title,
+        description: data.description,
+        wasteType: data.wasteType,
+        severity: data.severity,
+        imageUrls,
+        latitude: data.latitude,
+        longitude: data.longitude,
+        address: geoResult.address,
+        city: geoResult.city,
+        state: geoResult.state,
+        country: geoResult.country,
+        reporterNote: data.reporterNote || null,
+        reporterId: req.user.userId,
+      },
+      include: {
+        reporter: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+          },
         },
       },
-    },
-  });
+    });
+  } catch (dbError) {
+    // Rollback orphaned local files if database insert fails
+    for (const relPath of uploadedPaths) {
+      try {
+        const fs = await import('fs');
+        const path = await import('path');
+        const absPath = path.join(process.cwd(), relPath);
+        if (fs.existsSync(absPath)) fs.unlinkSync(absPath);
+      } catch {
+        // best-effort cleanup
+      }
+    }
+    throw dbError;
+  }
 
-  // Insert the PostGIS geometry point via raw SQL.
-  // This is done separately because Prisma doesn't natively support PostGIS geometry types.
   try {
     await prisma.$executeRaw`
       UPDATE waste_reports
@@ -128,20 +145,12 @@ export async function createReport(
       WHERE id = ${report.id}
     `;
   } catch (gisError) {
-    // Non-fatal: the report is still created with lat/lng columns
     console.warn('PostGIS geometry update failed:', gisError);
   }
 
   sendSuccess(res, report, 'Waste report created successfully', 201);
 }
 
-/**
- * Get all reports submitted by the authenticated user.
- *
- * GET /api/reports/mine
- * Query: ?page=1&limit=20
- * Requires: Bearer token
- */
 export async function getMyReports(
   req: AuthenticatedRequest,
   res: Response
@@ -154,12 +163,10 @@ export async function getMyReports(
   const { page, limit } = paginationSchema.parse(req.query);
   const skip = (page - 1) * limit;
 
-  // Count total reports for pagination
   const total = await prisma.wasteReport.count({
     where: { reporterId: req.user.userId },
   });
 
-  // Fetch paginated reports
   const reports = await prisma.wasteReport.findMany({
     where: { reporterId: req.user.userId },
     orderBy: { createdAt: 'desc' },
@@ -170,6 +177,8 @@ export async function getMyReports(
         select: {
           id: true,
           status: true,
+          proofImageUrls: true,
+          completedAt: true,
           collector: {
             select: {
               id: true,
@@ -186,23 +195,17 @@ export async function getMyReports(
   sendSuccess(res, reports, 'Reports retrieved successfully', 200, meta);
 }
 
-/**
- * Get reports near a geographic location using PostGIS spatial queries.
- * Uses ST_DWithin for efficient distance-based filtering and
- * ST_Distance for sorting by proximity.
- *
- * GET /api/reports/nearby
- * Query: ?latitude=6.5&longitude=3.4&radiusKm=5&status=PENDING&page=1&limit=20
- */
 export async function getNearbyReports(
   req: AuthenticatedRequest,
   res: Response
 ): Promise<void> {
-  // Validate query parameters
   const validation = nearbyReportsQuerySchema.safeParse(req.query);
   if (!validation.success) {
-    sendError(res, 'Validation failed', 400,
-      validation.error.errors.map(e => ({
+    sendError(
+      res,
+      'Validation failed',
+      400,
+      validation.error.errors.map((e) => ({
         field: e.path.join('.'),
         message: e.message,
       }))
@@ -216,29 +219,30 @@ export async function getNearbyReports(
   const offset = (page - 1) * limit;
   const radiusMeters = radiusKm * 1000;
 
-  // Build dynamic WHERE clauses for optional filters
-  const statusFilter = status ? `AND wr.status = '${status}'` : '';
-  const typeFilter = wasteType ? `AND wr.waste_type = '${wasteType}'` : '';
+  const statusClause = status
+    ? Prisma.sql`AND wr.status::text = ${status}`
+    : Prisma.sql`AND wr.status::text <> 'REJECTED'`;
+  const typeClause = wasteType
+    ? Prisma.sql`AND wr.waste_type::text = ${wasteType}`
+    : Prisma.empty;
 
   try {
-    // Count matching reports within the radius
-    const countResult = await prisma.$queryRawUnsafe<[{ count: bigint }]>(`
-      SELECT COUNT(*) as count
+    const countResult = await prisma.$queryRaw<[{ count: bigint }]>(Prisma.sql`
+      SELECT COUNT(*) AS count
       FROM waste_reports wr
       WHERE wr.location IS NOT NULL
         AND ST_DWithin(
           wr.location::geography,
-          ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
-          $3
+          ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
+          ${radiusMeters}
         )
-        ${statusFilter}
-        ${typeFilter}
-    `, longitude, latitude, radiusMeters);
+        ${statusClause}
+        ${typeClause}
+    `);
 
     const total = Number(countResult[0]?.count || 0);
 
-    // Fetch nearby reports sorted by distance
-    const reports = await prisma.$queryRawUnsafe<ReportWithDistance[]>(`
+    const reports = await prisma.$queryRaw<ReportWithDistance[]>(Prisma.sql`
       SELECT
         wr.id,
         wr.title,
@@ -257,31 +261,29 @@ export async function getNearbyReports(
         ROUND(
           (ST_Distance(
             wr.location::geography,
-            ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
+            ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
           ) / 1000.0)::numeric,
           2
-        ) AS "distanceKm"
+        )::float AS "distanceKm"
       FROM waste_reports wr
       WHERE wr.location IS NOT NULL
         AND ST_DWithin(
           wr.location::geography,
-          ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
-          $3
+          ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
+          ${radiusMeters}
         )
-        ${statusFilter}
-        ${typeFilter}
+        ${statusClause}
+        ${typeClause}
       ORDER BY "distanceKm" ASC
-      LIMIT $4 OFFSET $5
-    `, longitude, latitude, radiusMeters, limit, offset);
+      LIMIT ${limit} OFFSET ${offset}
+    `);
 
     const meta = buildPaginationMeta(page, limit, total);
     sendSuccess(res, reports, 'Nearby reports retrieved successfully', 200, meta);
   } catch (error) {
     console.error('Spatial query failed:', error);
 
-    // Fallback: use basic lat/lng bounding box if PostGIS is unavailable
-    console.warn('Falling back to bounding box query...');
-    const degreeApprox = radiusKm / 111.32; // rough conversion
+    const degreeApprox = radiusKm / 111.32;
 
     const fallbackReports = await prisma.wasteReport.findMany({
       where: {
@@ -293,8 +295,23 @@ export async function getNearbyReports(
           gte: longitude - degreeApprox,
           lte: longitude + degreeApprox,
         },
-        ...(status && { status }),
+        ...(status ? { status } : { status: { not: 'REJECTED' } }),
         ...(wasteType && { wasteType }),
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        wasteType: true,
+        severity: true,
+        status: true,
+        imageUrls: true,
+        latitude: true,
+        longitude: true,
+        address: true,
+        city: true,
+        state: true,
+        createdAt: true,
       },
       orderBy: { createdAt: 'desc' },
       skip: offset,
@@ -310,17 +327,15 @@ export async function getNearbyReports(
   }
 }
 
-/**
- * Get a single report by its ID.
- *
- * GET /api/reports/:id
- * Requires: Bearer token
- */
 export async function getReportById(
   req: AuthenticatedRequest,
   res: Response
 ): Promise<void> {
-  // Validate the ID parameter
+  if (!req.user) {
+    sendError(res, 'Authentication required.', 401);
+    return;
+  }
+
   const paramValidation = uuidParamSchema.safeParse(req.params);
   if (!paramValidation.success) {
     sendError(res, 'Invalid report ID format.', 400);
@@ -328,6 +343,7 @@ export async function getReportById(
   }
 
   const { id } = paramValidation.data;
+  const isPrivileged = req.user.role === 'ADMIN';
 
   const report = await prisma.wasteReport.findUnique({
     where: { id },
@@ -337,7 +353,7 @@ export async function getReportById(
           id: true,
           firstName: true,
           lastName: true,
-          email: true,
+          ...(isPrivileged && { email: true, phone: true }),
           avatarUrl: true,
         },
       },
@@ -348,8 +364,7 @@ export async function getReportById(
               id: true,
               firstName: true,
               lastName: true,
-              email: true,
-              phone: true,
+              ...(isPrivileged && { email: true, phone: true }),
             },
           },
         },
@@ -360,6 +375,19 @@ export async function getReportById(
 
   if (!report) {
     sendError(res, 'Report not found.', 404);
+    return;
+  }
+
+  // Only reveal reporter's own email to themselves (never expose reporter PII to other citizens)
+  if (!isPrivileged && report.reporterId !== req.user.userId) {
+    sendSuccess(
+      res,
+      {
+        ...report,
+        reporterNote: undefined,
+      },
+      'Report retrieved successfully'
+    );
     return;
   }
 

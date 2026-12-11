@@ -16,7 +16,10 @@ export const tasksApi = {
     return res.data.data;
   },
 
-  uploadProof: async (taskId: string, formData: FormData): Promise<CollectionTask> => {
+  uploadProof: async (
+    taskId: string,
+    formData: FormData
+  ): Promise<{ taskId: string; proofImageUrls: string[]; newUploads: string[] }> => {
     const res = await apiClient.post(`/tasks/${taskId}/proof`, formData, {
       headers: {
         'Content-Type': 'multipart/form-data',

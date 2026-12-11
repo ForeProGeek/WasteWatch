@@ -90,7 +90,6 @@ export interface RegisterDto {
   firstName: string;
   lastName: string;
   phone?: string;
-  role?: Role;
 }
 
 /** Login request body */

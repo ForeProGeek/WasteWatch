@@ -1,20 +1,17 @@
 // ============================================
 // WasteWatch - Auth Routes
-// Endpoints for user registration, login, and
-// retrieving the authenticated user's profile.
 // ============================================
 
 import { Router } from 'express';
 import { register, login, getMe } from '../controllers/auth.controller';
 import { authenticate } from '../middleware/auth';
+import { authRateLimiter } from '../middleware/rateLimit';
+import { asyncHandler } from '../middleware/errorHandler';
 
 const router = Router();
 
-// Public routes
-router.post('/register', register);
-router.post('/login', login);
-
-// Protected routes
-router.get('/me', authenticate, getMe);
+router.post('/register', authRateLimiter, asyncHandler(register));
+router.post('/login', authRateLimiter, asyncHandler(login));
+router.get('/me', authenticate, asyncHandler(getMe));
 
 export default router;

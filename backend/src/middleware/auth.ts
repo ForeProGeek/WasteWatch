@@ -1,26 +1,24 @@
 // ============================================
 // WasteWatch - JWT Authentication Middleware
-// Verifies JWT tokens and enforces role-based
-// access control on protected routes.
+// Verifies JWT tokens, checks active account state,
+// and enforces role-based access control.
 // ============================================
 
 import { Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import prisma from '../config/database';
 import { AuthenticatedRequest, JwtPayload, Role } from '../types';
 import { sendError } from '../utils/apiResponse';
 
 /**
- * Middleware to authenticate requests via JWT Bearer token.
- * Extracts the token from the Authorization header, verifies it,
- * and attaches the decoded user payload to `req.user`.
+ * Authenticate requests via JWT Bearer token and verify the user remains active.
  */
-export function authenticate(
+export async function authenticate(
   req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
-): void {
+): Promise<void> {
   try {
-    // Extract token from Authorization header
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -29,27 +27,40 @@ export function authenticate(
     }
 
     const token = authHeader.split(' ')[1];
-
     if (!token) {
       sendError(res, 'Authentication token is missing.', 401);
       return;
     }
 
-    // Verify the token
     const secret = process.env.JWT_SECRET;
     if (!secret) {
-      console.error('JWT_SECRET environment variable is not set!');
+      console.error('[ERROR] JWT_SECRET environment variable is not set');
       sendError(res, 'Server configuration error.', 500);
       return;
     }
 
     const decoded = jwt.verify(token, secret) as JwtPayload;
 
-    // Attach user info to request
+    // Verify account still exists and has not been deactivated since token issuance
+    const account = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { id: true, email: true, role: true, isActive: true },
+    });
+
+    if (!account) {
+      sendError(res, 'Account no longer exists.', 401);
+      return;
+    }
+
+    if (!account.isActive) {
+      sendError(res, 'Your account has been deactivated. Please contact an administrator.', 403);
+      return;
+    }
+
     req.user = {
-      userId: decoded.userId,
-      email: decoded.email,
-      role: decoded.role,
+      userId: account.id,
+      email: account.email,
+      role: account.role,
     };
 
     next();
@@ -70,14 +81,7 @@ export function authenticate(
 
 /**
  * Middleware factory for role-based authorization.
- * Must be used AFTER the `authenticate` middleware.
- *
- * @param allowedRoles - Array of roles permitted to access the route
- * @returns Express middleware function
- *
- * @example
- * router.get('/admin-only', authenticate, authorize('ADMIN'), handler);
- * router.get('/staff', authenticate, authorize('ADMIN', 'COLLECTOR'), handler);
+ * Must be used AFTER `authenticate`.
  */
 export function authorize(...allowedRoles: Role[]) {
   return (
@@ -93,7 +97,7 @@ export function authorize(...allowedRoles: Role[]) {
     if (!allowedRoles.includes(req.user.role)) {
       sendError(
         res,
-        `Access denied. Required role(s): ${allowedRoles.join(', ')}. Your role: ${req.user.role}.`,
+        `Access denied. Required role(s): ${allowedRoles.join(', ')}.`,
         403
       );
       return;
@@ -104,10 +108,7 @@ export function authorize(...allowedRoles: Role[]) {
 }
 
 /**
- * Generate a JWT token for a user.
- *
- * @param payload - User data to embed in the token
- * @returns Signed JWT string
+ * Generate a signed JWT token for a user.
  */
 export function generateToken(payload: {
   userId: string;

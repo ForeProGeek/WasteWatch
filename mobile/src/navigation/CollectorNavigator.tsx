@@ -1,7 +1,7 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { AssignedTasksScreen } from '../screens/collector/AssignedTasksScreen';
 import { TaskDetailScreen } from '../screens/collector/TaskDetailScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
@@ -40,7 +40,9 @@ export const CollectorNavigator = () => {
         component={TaskStack}
         options={{
           tabBarLabel: 'Assigned Routes',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>🚛</Text>,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="navigate-outline" size={size} color={color} />
+          ),
         }}
       />
       <Tab.Screen
@@ -48,7 +50,9 @@ export const CollectorNavigator = () => {
         component={ProfileScreen}
         options={{
           tabBarLabel: 'Profile',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>👤</Text>,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="person-outline" size={size} color={color} />
+          ),
         }}
       />
     </Tab.Navigator>

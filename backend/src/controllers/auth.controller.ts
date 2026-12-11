@@ -34,7 +34,7 @@ export async function register(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const { email, password, firstName, lastName, phone, role } = validation.data;
+  const { email, password, firstName, lastName, phone } = validation.data;
 
   // Check if user already exists
   const existingUser = await prisma.user.findUnique({
@@ -49,7 +49,7 @@ export async function register(req: Request, res: Response): Promise<void> {
   // Hash the password
   const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
 
-  // Create the user record
+  // Public registration always creates CITIZEN accounts; staff roles are provisioned by admins
   const user = await prisma.user.create({
     data: {
       email,
@@ -57,7 +57,7 @@ export async function register(req: Request, res: Response): Promise<void> {
       firstName,
       lastName,
       phone: phone || null,
-      role: role as any,
+      role: 'CITIZEN',
     },
   });
 
@@ -208,14 +208,16 @@ export async function getMe(
     return;
   }
 
+  const { _count, ...userFields } = user;
+
   sendSuccess(
     res,
     {
-      ...user,
+      ...userFields,
       stats: {
-        totalReports: user._count.reports,
-        totalTasks: user._count.assignedTasks,
-        unreadNotifications: user._count.notifications,
+        totalReports: _count.reports,
+        totalTasks: _count.assignedTasks,
+        unreadNotifications: _count.notifications,
       },
     },
     'Profile retrieved successfully'

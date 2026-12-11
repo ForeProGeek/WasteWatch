@@ -66,7 +66,7 @@ export const WasteMapView: React.FC<WasteMapViewProps> = ({
                   {report.title}
                 </h4>
                 <p style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>
-                  📍 {report.address || `${report.latitude.toFixed(4)}, ${report.longitude.toFixed(4)}`}
+                  {report.address || `${report.latitude.toFixed(4)}, ${report.longitude.toFixed(4)}`}
                 </p>
                 <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
                   <span className={`badge badge-${report.status.toLowerCase()}`}>
@@ -76,7 +76,7 @@ export const WasteMapView: React.FC<WasteMapViewProps> = ({
                     {report.severity}
                   </span>
                 </div>
-                {onAssign && report.status === 'PENDING' && (
+                {onAssign && (report.status === 'PENDING' || report.status === 'VERIFIED') && (
                   <button
                     onClick={() => onAssign(report)}
                     className="btn btn-primary"

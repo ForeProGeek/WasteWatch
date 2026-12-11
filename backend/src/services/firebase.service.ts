@@ -1,7 +1,7 @@
 // ============================================
 // WasteWatch - Firebase Storage Upload Service
 // Handles uploading files (images) to Firebase
-// Cloud Storage and generating public URLs.
+// Cloud Storage with local disk fallback.
 // ============================================
 
 import { getStorageBucket, isFirebaseConfigured } from '../config/firebase';
@@ -10,28 +10,21 @@ import path from 'path';
 import fs from 'fs';
 import { UploadResult } from '../types';
 
-/**
- * Upload a single file buffer to Firebase Cloud Storage,
- * or fallback to local disk storage if Firebase is not yet configured.
- *
- * @param fileBuffer  - The file data as a Buffer
- * @param originalName - Original filename (for extension extraction)
- * @param contentType  - MIME type of the file (e.g., 'image/jpeg')
- * @param folder       - Storage folder path (e.g., 'reports', 'proofs')
- * @returns Upload result with public URL and metadata
- */
+const SAFE_FOLDERS = new Set(['reports', 'proofs', 'avatars']);
+
 export async function uploadToFirebase(
   fileBuffer: Buffer,
   originalName: string,
   contentType: string,
-  folder: string = 'reports'
+  folder: string = 'reports',
+  publicBaseUrl?: string
 ): Promise<UploadResult> {
-  const extension = path.extname(originalName);
+  const safeFolder = SAFE_FOLDERS.has(folder) ? folder : 'reports';
+  const extension = path.extname(originalName).toLowerCase().replace(/[^a-z0-9.]/g, '') || '.jpg';
   const uniqueFilename = `${uuidv4()}${extension}`;
 
-  // Fallback to local disk storage if Firebase credentials not provided
   if (!isFirebaseConfigured()) {
-    const uploadDir = path.join(process.cwd(), 'uploads', folder);
+    const uploadDir = path.join(process.cwd(), 'uploads', safeFolder);
     if (!fs.existsSync(uploadDir)) {
       fs.mkdirSync(uploadDir, { recursive: true });
     }
@@ -39,11 +32,12 @@ export async function uploadToFirebase(
     fs.writeFileSync(localFilePath, fileBuffer);
 
     const port = process.env.PORT || '5000';
-    const publicUrl = `http://localhost:${port}/uploads/${folder}/${uniqueFilename}`;
+    const base = (process.env.PUBLIC_API_URL || publicBaseUrl || `http://localhost:${port}`).replace(/\/$/, '');
+    const publicUrl = `${base}/uploads/${safeFolder}/${uniqueFilename}`;
 
     return {
       url: publicUrl,
-      path: `uploads/${folder}/${uniqueFilename}`,
+      path: `uploads/${safeFolder}/${uniqueFilename}`,
       filename: uniqueFilename,
       contentType,
       size: fileBuffer.length,
@@ -51,27 +45,21 @@ export async function uploadToFirebase(
   }
 
   const bucket = getStorageBucket();
-  const storagePath = `wastewatch/${folder}/${uniqueFilename}`;
-
-  // Create a file reference in the bucket
+  const storagePath = `wastewatch/${safeFolder}/${uniqueFilename}`;
   const file = bucket.file(storagePath);
 
-  // Upload the buffer with metadata
   await file.save(fileBuffer, {
     metadata: {
       contentType,
       metadata: {
-        // Custom metadata - Firebase uses this token for public URL generation
         firebaseStorageDownloadTokens: uuidv4(),
       },
     },
-    resumable: false, // Faster for small files
+    resumable: false,
   });
 
-  // Make the file publicly accessible
   await file.makePublic();
 
-  // Construct the public URL
   const publicUrl = `https://storage.googleapis.com/${bucket.name}/${storagePath}`;
 
   return {
@@ -83,37 +71,29 @@ export async function uploadToFirebase(
   };
 }
 
-/**
- * Upload multiple files to Firebase Cloud Storage.
- *
- * @param files  - Array of Multer file objects
- * @param folder - Storage folder path
- * @returns Array of upload results
- */
 export async function uploadMultipleToFirebase(
   files: Express.Multer.File[],
-  folder: string = 'reports'
+  folder: string = 'reports',
+  publicBaseUrl?: string
 ): Promise<UploadResult[]> {
   const uploadPromises = files.map((file) =>
-    uploadToFirebase(file.buffer, file.originalname, file.mimetype, folder)
+    uploadToFirebase(file.buffer, file.originalname, file.mimetype, folder, publicBaseUrl)
   );
 
   return Promise.all(uploadPromises);
 }
 
-/**
- * Delete a file from Firebase Cloud Storage.
- *
- * @param storagePath - The full path of the file in storage
- */
 export async function deleteFromFirebase(storagePath: string): Promise<void> {
+  if (!isFirebaseConfigured()) {
+    return;
+  }
+
   const bucket = getStorageBucket();
   const file = bucket.file(storagePath);
 
   try {
     await file.delete();
   } catch (error) {
-    // Log but don't throw - file may already be deleted
     console.warn(`Failed to delete file from Firebase: ${storagePath}`, error);
   }
 }

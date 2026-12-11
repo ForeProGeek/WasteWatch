@@ -1,6 +1,5 @@
 // ============================================
 // WasteWatch - Central Route Index
-// Mounts all modular API sub-routers
 // ============================================
 
 import { Router } from 'express';
@@ -8,10 +7,10 @@ import authRoutes from './auth.routes';
 import reportRoutes from './report.routes';
 import taskRoutes from './task.routes';
 import adminRoutes from './admin.routes';
+import notificationRoutes from './notification.routes';
 
 const router = Router();
 
-// Health check endpoint
 router.get('/health', (_req, res) => {
   res.status(200).json({
     status: 'ok',
@@ -20,10 +19,10 @@ router.get('/health', (_req, res) => {
   });
 });
 
-// Modular sub-routes
 router.use('/auth', authRoutes);
 router.use('/reports', reportRoutes);
 router.use('/tasks', taskRoutes);
 router.use('/admin', adminRoutes);
+router.use('/notifications', notificationRoutes);
 
 export default router;

@@ -12,18 +12,19 @@ import { AuthenticatedRequest } from '../types';
 import { sendSuccess, sendError, buildPaginationMeta } from '../utils/apiResponse';
 import {
   updateTaskStatusSchema,
+  taskFilterSchema,
   uuidParamSchema,
-  paginationSchema,
 } from '../utils/validators';
 import { uploadMultipleToFirebase } from '../services/firebase.service';
 
-/**
- * Get all tasks assigned to the authenticated collector.
- *
- * GET /api/tasks
- * Query: ?page=1&limit=20&status=ASSIGNED
- * Requires: Bearer token (COLLECTOR role)
- */
+function getRequestBaseUrl(req: AuthenticatedRequest): string {
+  const host = req.get('host');
+  if (!host) {
+    return `http://localhost:${process.env.PORT || '5000'}`;
+  }
+  return `${req.protocol}://${host}`;
+}
+
 export async function getAssignedTasks(
   req: AuthenticatedRequest,
   res: Response
@@ -33,26 +34,35 @@ export async function getAssignedTasks(
     return;
   }
 
-  const { page, limit } = paginationSchema.parse(req.query);
-  const skip = (page - 1) * limit;
+  const filterValidation = taskFilterSchema.safeParse(req.query);
+  if (!filterValidation.success) {
+    sendError(
+      res,
+      'Invalid query parameters',
+      400,
+      filterValidation.error.errors.map((e) => ({
+        field: e.path.join('.'),
+        message: e.message,
+      }))
+    );
+    return;
+  }
 
-  // Optional status filter from query params
-  const statusFilter = req.query.status as string | undefined;
+  const { page, limit, status: statusFilter } = filterValidation.data;
+  const skip = (page - 1) * limit;
 
   const whereClause: any = {
     collectorId: req.user.userId,
-    ...(statusFilter && { status: statusFilter as any }),
+    ...(statusFilter && { status: statusFilter }),
   };
 
-  // Count total tasks for pagination
   const total = await prisma.collectionTask.count({ where: whereClause });
 
-  // Fetch paginated tasks with related report data
   const tasks = await prisma.collectionTask.findMany({
     where: whereClause,
     orderBy: [
-      { priority: 'desc' },   // Higher priority first
-      { createdAt: 'desc' },   // Newest first within same priority
+      { priority: 'desc' },
+      { createdAt: 'desc' },
     ],
     skip,
     take: limit,
@@ -76,7 +86,6 @@ export async function getAssignedTasks(
               id: true,
               firstName: true,
               lastName: true,
-              phone: true,
             },
           },
         },
@@ -88,15 +97,6 @@ export async function getAssignedTasks(
   sendSuccess(res, tasks, 'Tasks retrieved successfully', 200, meta);
 }
 
-/**
- * Update the status of a collection task.
- * Validates status transitions and updates the associated
- * report status accordingly.
- *
- * PATCH /api/tasks/:id/status
- * Body: { status: TaskStatus, notes?: string }
- * Requires: Bearer token (COLLECTOR role)
- */
 export async function updateTaskStatus(
   req: AuthenticatedRequest,
   res: Response
@@ -106,18 +106,19 @@ export async function updateTaskStatus(
     return;
   }
 
-  // Validate path parameter
   const paramValidation = uuidParamSchema.safeParse(req.params);
   if (!paramValidation.success) {
     sendError(res, 'Invalid task ID format.', 400);
     return;
   }
 
-  // Validate request body
   const bodyValidation = updateTaskStatusSchema.safeParse(req.body);
   if (!bodyValidation.success) {
-    sendError(res, 'Validation failed', 400,
-      bodyValidation.error.errors.map(e => ({
+    sendError(
+      res,
+      'Validation failed',
+      400,
+      bodyValidation.error.errors.map((e) => ({
         field: e.path.join('.'),
         message: e.message,
       }))
@@ -128,7 +129,6 @@ export async function updateTaskStatus(
   const { id } = paramValidation.data;
   const { status, notes } = bodyValidation.data;
 
-  // Fetch the existing task
   const existingTask = await prisma.collectionTask.findUnique({
     where: { id },
     include: { report: true },
@@ -139,48 +139,53 @@ export async function updateTaskStatus(
     return;
   }
 
-  // Ensure the collector owns this task
-  if (existingTask.collectorId !== req.user.userId) {
+  if (existingTask.collectorId !== req.user.userId && req.user.role !== 'ADMIN') {
     sendError(res, 'You are not assigned to this task.', 403);
     return;
   }
 
-  // Validate status transition
   const validTransitions: Record<string, string[]> = {
-    ASSIGNED: ['ACCEPTED', 'CANCELLED'],
+    ASSIGNED: ['ACCEPTED', 'EN_ROUTE', 'CANCELLED'],
     ACCEPTED: ['EN_ROUTE', 'CANCELLED'],
     EN_ROUTE: ['IN_PROGRESS', 'CANCELLED'],
     IN_PROGRESS: ['COMPLETED', 'FAILED', 'CANCELLED'],
-    COMPLETED: [], // Terminal state
-    CANCELLED: [], // Terminal state
-    FAILED: ['ASSIGNED'], // Can be reassigned
+    COMPLETED: [],
+    CANCELLED: [],
+    FAILED: ['ASSIGNED'],
   };
 
   const allowed = validTransitions[existingTask.status] || [];
   if (!allowed.includes(status)) {
     sendError(
       res,
-      `Invalid status transition: ${existingTask.status} → ${status}. Allowed: ${allowed.join(', ') || 'none (terminal state)'}`,
+      `Invalid status transition: ${existingTask.status} -> ${status}. Allowed: ${allowed.join(', ') || 'none (terminal state)'}`,
       400
     );
     return;
   }
 
-  // Build update data with timestamps
+  // Require at least one proof photo before a collector can mark clearance completed
+  if (status === 'COMPLETED' && existingTask.proofImageUrls.length === 0) {
+    sendError(
+      res,
+      'Please upload at least one after-cleanup proof photo before marking this task completed.',
+      400
+    );
+    return;
+  }
+
   const updateData: any = {
     status,
     ...(notes && { notes }),
   };
 
-  // Set timestamps based on status
   if (status === 'IN_PROGRESS' || status === 'EN_ROUTE') {
-    updateData.startedAt = new Date();
+    updateData.startedAt = existingTask.startedAt || new Date();
   }
   if (status === 'COMPLETED') {
     updateData.completedAt = new Date();
   }
 
-  // Update the task
   const updatedTask = await prisma.collectionTask.update({
     where: { id },
     data: updateData,
@@ -202,7 +207,6 @@ export async function updateTaskStatus(
     },
   });
 
-  // Sync the report status based on task status
   const reportStatusMap: Record<string, string> = {
     ACCEPTED: 'ASSIGNED',
     EN_ROUTE: 'IN_PROGRESS',
@@ -216,12 +220,10 @@ export async function updateTaskStatus(
       where: { id: existingTask.reportId },
       data: {
         status: newReportStatus as any,
-        ...(status === 'COMPLETED' && { resolvedAt: new Date() }),
       },
     });
   }
 
-  // Create a notification for the report owner
   try {
     await prisma.notification.create({
       data: {
@@ -238,20 +240,12 @@ export async function updateTaskStatus(
       },
     });
   } catch (notifError) {
-    // Non-fatal: don't fail the request if notification creation fails
     console.warn('Failed to create notification:', notifError);
   }
 
   sendSuccess(res, updatedTask, `Task status updated to ${status}`);
 }
 
-/**
- * Upload proof-of-collection images for a completed task.
- *
- * POST /api/tasks/:id/proof
- * Body: multipart/form-data with proofImages
- * Requires: Bearer token (COLLECTOR role)
- */
 export async function uploadProof(
   req: AuthenticatedRequest,
   res: Response
@@ -261,7 +255,6 @@ export async function uploadProof(
     return;
   }
 
-  // Validate path parameter
   const paramValidation = uuidParamSchema.safeParse(req.params);
   if (!paramValidation.success) {
     sendError(res, 'Invalid task ID format.', 400);
@@ -270,7 +263,6 @@ export async function uploadProof(
 
   const { id } = paramValidation.data;
 
-  // Fetch the task
   const task = await prisma.collectionTask.findUnique({
     where: { id },
   });
@@ -280,34 +272,33 @@ export async function uploadProof(
     return;
   }
 
-  // Ensure the collector owns this task
-  if (task.collectorId !== req.user.userId) {
+  if (task.collectorId !== req.user.userId && req.user.role !== 'ADMIN') {
     sendError(res, 'You are not assigned to this task.', 403);
     return;
   }
 
-  // Ensure task is in a valid state for proof upload
-  if (!['IN_PROGRESS', 'COMPLETED'].includes(task.status)) {
+  if (!['EN_ROUTE', 'IN_PROGRESS', 'COMPLETED'].includes(task.status)) {
     sendError(
       res,
-      'Proof can only be uploaded for tasks that are in progress or completed.',
+      'Proof can only be uploaded for tasks that are en route, in progress, or completed.',
       400
     );
     return;
   }
 
-  // Check that files were provided
   if (!req.files || !Array.isArray(req.files) || req.files.length === 0) {
     sendError(res, 'At least one proof image is required.', 400);
     return;
   }
 
-  // Upload proof images to Firebase
   try {
-    const uploadResults = await uploadMultipleToFirebase(req.files, 'proofs');
+    const uploadResults = await uploadMultipleToFirebase(
+      req.files,
+      'proofs',
+      getRequestBaseUrl(req)
+    );
     const proofUrls = uploadResults.map((r) => r.url);
 
-    // Append new proof URLs to existing ones
     const updatedTask = await prisma.collectionTask.update({
       where: { id },
       data: {
